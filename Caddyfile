@@ -1,0 +1,23 @@
+privatrace.kapila.co.in {
+    # THE PRIVATRACE SECURE ROUTE
+    # Caddy will automatically provision SSL/TLS certs for this domain.
+
+    # 1. Frontend Proxy (React)
+    reverse_proxy frontend:3000
+
+    # 2. Backend Proxy (FastAPI)
+    # Redirects all /api requests to the backend server
+    handle_path /api/* {
+        reverse_proxy backend:8000
+    }
+
+    # 3. Security Enhancements
+    header {
+        # Enable HSTS for 1 year
+        Strict-Transport-Security "max-age=31536000;"
+        # Prevent Clickjacking
+        X-Frame-Options "DENY"
+        # Prevent sniffing MIME types
+        X-Content-Type-Options "nosniff"
+    }
+}
