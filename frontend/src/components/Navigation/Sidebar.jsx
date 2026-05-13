@@ -5,7 +5,6 @@ const Sidebar = ({ activeTab, setActiveTab }) => {
   const menuItems = [
     { id: 'vault', label: 'Local Vault', icon: <Shield size={20} /> },
     { id: 'chat', label: 'Secure Chat', icon: <MessageCircle size={20} /> },
-    { id: 'settings', label: 'Settings', icon: <Settings size={20} /> },
   ];
 
   return (

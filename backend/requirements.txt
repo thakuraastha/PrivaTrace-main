@@ -6,12 +6,9 @@ presidio-anonymizer
 spacy
 markitdown
 pytesseract
-boto3
 python-dotenv
-sqlalchemy
 pydantic
 requests
-redis
 pdf2image
 python-docx
 openpyxl

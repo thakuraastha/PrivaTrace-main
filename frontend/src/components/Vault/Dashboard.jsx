@@ -3,10 +3,10 @@ import axios from 'axios';
 import { Upload, FileText, ShieldCheck, Database, Cloud, Download, Type, Scissors, X, Check, Copy, ClipboardCheck, User, Building, MapPin, Fingerprint, HelpCircle, Save, FileLock, RefreshCcw, CloudLightning } from 'lucide-react';
 
 // SMART-ROUTING: Auto-detect if we are in local development or production cloud (Caddy)
-const API_BASE_URL = window.location.origin.includes('localhost:3000') ? "http://localhost:8001" : "/api";
+const API_BASE_URL = window.location.origin.includes('localhost:3000') ? "http://localhost:8001/api" : "/api";
 
 const Dashboard = () => {
-  const [activeMode, setActiveMode] = useState('file'); // 'file', 'text', 'cloud'
+  const [activeMode, setActiveMode] = useState('file'); // 'file', 'text'
   const [fileId, setFileId] = useState(null);
   const [file, setFile] = useState(null);
   const [directText, setDirectText] = useState("");
@@ -17,6 +17,7 @@ const Dashboard = () => {
   const [useS3, setUseS3] = useState(false);
   const [downloadUrl, setDownloadUrl] = useState(null);
   const [isDocResult, setIsDocResult] = useState(false);
+  const [activeFileName, setActiveFileName] = useState("");
   const [finalRedactedText, setFinalRedactedText] = useState("");
   const [isFinalizing, setIsFinalizing] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -35,34 +36,13 @@ const Dashboard = () => {
     setCoords([]);
     setDownloadUrl(null);
     setIsDocResult(false);
+    setActiveFileName("");
     setFinalRedactedText("");
     setIsFinalizing(false);
     setPickerState(null);
     setCopied(false);
   };
 
-  // S3 SENTINEL POLLER: Check for automatically analyzed cloud files
-  useEffect(() => {
-    if (activeMode !== 'cloud' || extractedText) return; 
-    
-    const pollSentinel = async () => {
-      try {
-        const response = await axios.get(`${API_BASE_URL}/s3/next`);
-        if (response.data && response.data.id) {
-          const item = response.data;
-          setExtractedText(item.text);
-          setFileId(item.id);
-          setCoords(item.coords || []);
-          setPiiMap(item.pii_map || []);
-          setIsDocResult(item.filename.toLowerCase().endsWith('.pdf'));
-          console.log("Cloud Forge: S3 Sentinel detected new analyzed document! ✨");
-        }
-      } catch (err) { console.error("Sentinel Poller Offline", err); }
-    };
-
-    const interval = setInterval(pollSentinel, 5000);
-    return () => clearInterval(interval);
-  }, [activeMode, extractedText]);
 
   // ANALYZE (Manual)
   const performAnalysis = async (inputData, isText = false) => {
@@ -76,9 +56,11 @@ const Dashboard = () => {
     if (isText) {
         formData.append("file", new Blob([inputData], { type: 'text/plain' }), "direct_input.txt");
         setExtractedText(inputData);
+        setActiveFileName("direct_redacted.txt");
     } else {
         formData.append("file", inputData);
         setFile(inputData);
+        setActiveFileName(inputData.name);
     }
 
     try {
@@ -123,11 +105,11 @@ const Dashboard = () => {
     try {
       const response = await axios.post(`${API_BASE_URL}/redact`, {
         file_id: fileId,
-        filename: file ? file.name : (activeMode === 'cloud' ? 'cloud_doc.pdf' : "direct_redacted.txt"),
+        filename: activeFileName || "direct_redacted.txt",
         text: extractedText,
         pii_map: piiMap,
         coords: coords,
-        save_to_s3: activeMode === 'cloud' || useS3
+        save_to_s3: false
       });
       // Handle potential backend direct download prefix
       const url = response.data.download_url.startsWith('/') ? response.data.download_url : `/${response.data.download_url}`;
@@ -141,9 +123,65 @@ const Dashboard = () => {
     finally { setIsFinalizing(false); }
   };
 
-  const renderInteractive = () => {
+  const togglePii = (id) => {
+    setPiiMap(prev => prev.map(p => p.id === id ? { ...p, active: !p.active } : p));
+  };
+
+
+  const renderInteractivePane = () => {
     if (!extractedText) return <div style={{opacity:0.5, textAlign:'center', paddingTop:'5rem'}}><RefreshCcw className="spinning-loader"/></div>;
-    let matches = [];
+    
+    // ONE-PASS SECURE RENDER: Prevents the "Redaction Loop" browser crash
+    let segments = [{ text: extractedText, isPii: false }];
+    
+    const activePii = [...piiMap].filter(p => p.text && p.text.length > 0);
+    activePii.sort((a,b) => b.text.length - a.text.length);
+
+    activePii.forEach(pii => {
+        let newSegments = [];
+        segments.forEach(seg => {
+            if (seg.isPii) {
+                newSegments.push(seg);
+            } else {
+                const parts = seg.text.split(new RegExp(`(${pii.text.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')})`, 'gi'));
+                parts.forEach(part => {
+                    if (part.toLowerCase() === pii.text.toLowerCase()) {
+                        newSegments.push({ text: part, isPii: true, piiId: pii.id, active: pii.active });
+                    } else if (part) {
+                        newSegments.push({ text: part, isPii: false });
+                    }
+                });
+            }
+        });
+        segments = newSegments;
+    });
+
+    return (
+        <div 
+          onMouseUp={handleTextSelection}
+          style={{ background: '#05050a', padding: '1.5rem', borderRadius: '12px', lineHeight: '2.5', whiteSpace: 'pre-wrap', height: '100%', overflowY: 'auto', border: '1px solid var(--border)', fontFamily: 'monospace' }} 
+        >
+            {segments.map((seg, i) => (
+                seg.isPii ? (
+                    <span 
+                        key={i}
+                        onClick={() => togglePii(seg.piiId)}
+                        className={`pii-tag ${seg.active ? 'pii-active' : 'pii-inactive'}`}
+                        style={{
+                            background: seg.active ? 'rgba(124, 58, 237, 0.3)' : 'rgba(255,255,255,0.05)',
+                            border: `1px solid ${seg.active ? 'var(--primary)' : 'var(--border)'}`,
+                            color: seg.active ? 'white' : 'var(--text-muted)',
+                            padding: '2px 6px', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer',
+                            textDecoration: seg.active ? 'none' : 'line-through',
+                            margin: '0 2px'
+                        }}
+                    >
+                        {seg.text}
+                    </span>
+                ) : <span key={i}>{seg.text}</span>
+            ))}
+        </div>
+    );
   };
 
   const renderPreviewPane = () => {
@@ -151,15 +189,41 @@ const Dashboard = () => {
     if (finalRedactedText) {
         return <div style={{ background: '#05050a', padding: '1.5rem', borderRadius: '12px', lineHeight: '2.5', whiteSpace: 'pre-wrap', height: '100%', overflowY: 'auto', border: '1px solid #10b981', fontFamily: 'monospace', color: '#10b981' }}>{finalRedactedText}</div>;
     }
-    const activePii = piiMap.filter(p => p.active);
-    let previewContent = extractedText;
-    const sortedPatterns = [...activePii].sort((a,b) => b.text.length - a.text.length);
-    sortedPatterns.forEach(pii => {
-        const replacement = `[${pii.custom_alias || pii.entity_type}]`;
-        previewContent = previewContent.replace(new RegExp(pii.text.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'gi'), `<span style="background:black; color:white; padding:0 6px">${replacement}</span>`);
+
+    let segments = [{ text: extractedText, isPii: false }];
+    const activePii = [...piiMap].filter(p => p.active && p.text);
+    activePii.sort((a,b) => b.text.length - a.text.length);
+
+    activePii.forEach(pii => {
+        let newSegments = [];
+        segments.forEach(seg => {
+            if (seg.isPii) {
+                newSegments.push(seg);
+            } else {
+                const parts = seg.text.split(new RegExp(`(${pii.text.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')})`, 'gi'));
+                parts.forEach(part => {
+                    if (part.toLowerCase() === pii.text.toLowerCase()) {
+                        const replacement = `[${pii.custom_alias || pii.entity_type}]`;
+                        newSegments.push({ text: replacement, isPii: true });
+                    } else if (part) {
+                        newSegments.push({ text: part, isPii: false });
+                    }
+                });
+            }
+        });
+        segments = newSegments;
     });
+
     return (
-        <div style={{ background: '#05050a', padding: '1.5rem', borderRadius: '12px', lineHeight: '2.5', whiteSpace: 'pre-wrap', height: '100%', overflowY: 'auto', border: '1px solid var(--border)', fontFamily: 'monospace' }} dangerouslySetInnerHTML={{ __html: previewContent }} />
+        <div style={{ background: '#05050a', padding: '1.5rem', borderRadius: '12px', lineHeight: '2.5', whiteSpace: 'pre-wrap', height: '100%', overflowY: 'auto', border: '1px solid var(--border)', fontFamily: 'monospace' }}>
+            {segments.map((seg, i) => (
+                seg.isPii ? (
+                    <span key={i} style={{ background: 'black', color: 'white', padding: '0 6px', margin: '0 2px', borderRadius: '4px', border: '1px solid #333' }}>
+                        {seg.text}
+                    </span>
+                ) : <span key={i}>{seg.text}</span>
+            ))}
+        </div>
     );
   };
 
@@ -185,11 +249,10 @@ const Dashboard = () => {
       )}
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexShrink: 0 }}>
-        <div><h2 style={{margin:0}}>PrivaTrace Core v4.25</h2><p style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Caddy SSL Proxy Active | {window.location.hostname}</p></div>
+        <div><h2 style={{margin:0}}>PrivaTrace Core v4.25</h2><p style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Local Sovereign Mode Active | {window.location.hostname}</p></div>
         <div className="tab-switcher" style={{ display: 'flex', gap: '4px', background: 'var(--glass)', padding: '4px', borderRadius: '8px' }}>
             <button className={`btn-subtle ${activeMode === 'file' ? 'active' : ''}`} onClick={() => resetSession('file')}>Local Vault</button>
             <button className={`btn-subtle ${activeMode === 'text' ? 'active' : ''}`} onClick={() => resetSession('text')}>Text Protocol</button>
-            <button className={`btn-subtle ${activeMode === 'cloud' ? 'active' : ''}`} onClick={() => resetSession('cloud')}>Caddy Cloud Forge 🔐</button>
         </div>
       </div>
 
@@ -197,13 +260,7 @@ const Dashboard = () => {
         <section style={{ display: 'flex', flexDirection: 'column', gap: '1rem', overflow: 'hidden' }}>
           {(!extractedText && !isAnalyzing) ? (
             <div className="glass-card" style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', border: '2px dashed var(--primary)' }}>
-                {activeMode === 'cloud' ? (
-                    <div style={{ textAlign: 'center' }}>
-                         <CloudLightning size={64} color="var(--primary)" style={{ marginBottom: '1.5rem' }} className="spinning-loader"/>
-                         <h3>S3 Sentinel: Secured</h3>
-                         <p style={{ color: 'var(--text-muted)' }}>Upload to S3 <b>uploads/</b>.<br/>Traffic is encrypted via <b>pravatrace.kapila.co.in</b></p>
-                    </div>
-                ) : activeMode === 'file' ? (
+                {activeMode === 'file' ? (
                     <>
                         <Upload size={54} color="var(--primary)" style={{ marginBottom: '1.5rem' }} />
                         <input type="file" id="fileInput" style={{ display: 'none' }} onChange={(e) => performAnalysis(e.target.files[0])} />
@@ -258,7 +315,6 @@ const Dashboard = () => {
                     )}
                 </div>
             </div>
-            {activeMode === 'cloud' && <p style={{ fontSize: '0.7rem', color: '#10b981', textAlign: 'center' }}>HTTPS Secured via Caddy 🛡️</p>}
         </aside>
       </div>
       <style>{`

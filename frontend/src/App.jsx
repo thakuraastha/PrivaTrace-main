@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import Sidebar from './components/Navigation/Sidebar';
 import Vault from './components/Vault/Dashboard';
 import Chat from './components/Chat/SecureChat';
-import Settings from './components/Settings/ConfigPanel';
 
 const App = () => {
   const [activeTab, setActiveTab] = useState('vault');
@@ -11,7 +10,6 @@ const App = () => {
     switch (activeTab) {
       case 'vault': return <Vault />;
       case 'chat': return <Chat />;
-      case 'settings': return <Settings />;
       default: return <Vault />;
     }
   };
@@ -25,7 +23,7 @@ const App = () => {
             {activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}
           </h1>
           <p style={{ color: 'var(--text-muted)' }}>
-            PrivaTrace | Secure PII Redaction Platform
+            Secure PII Redaction Platform
           </p>
         </header>
         {renderContent()}

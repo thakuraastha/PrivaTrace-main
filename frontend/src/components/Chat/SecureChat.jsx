@@ -2,16 +2,40 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { Send, Eye, EyeOff, Activity, Info, Bot, User, Loader2 } from 'lucide-react';
 
-const API_BASE_URL = "http://localhost:8001";
+// SMART-ROUTING: Auto-detect if we are in local development or production cloud (Caddy)
+const API_BASE_URL = window.location.origin.includes('localhost:3000') ? "http://localhost:8001/api" : "/api";
 
 const SecureChat = () => {
   const [prompt, setPrompt] = useState("");
-  const [messages, setMessages] = useState([
-    { id: 1, text: "Hello! How can I help you regarding the documents we've analyzed?", sender: 'ai' }
-  ]);
-  const [trace, setTrace] = useState(null);
+  const [messages, setMessages] = useState(() => {
+    const saved = localStorage.getItem('privatrace_chat');
+    return saved ? JSON.parse(saved) : [
+      { id: 1, text: "Hello! How can I help you regarding the documents we've analyzed?", sender: 'ai' }
+    ];
+  });
+  const [trace, setTrace] = useState(() => {
+    const saved = localStorage.getItem('privatrace_trace');
+    return saved ? JSON.parse(saved) : null;
+  });
 
   const [isLoading, setIsLoading] = useState(false);
+
+  // Persistence Sync
+  React.useEffect(() => {
+    localStorage.setItem('privatrace_chat', JSON.stringify(messages));
+  }, [messages]);
+
+  React.useEffect(() => {
+    if (trace) localStorage.setItem('privatrace_trace', JSON.stringify(trace));
+  }, [trace]);
+
+  const clearChat = () => {
+    const defaultMsg = [{ id: 1, text: "Hello! How can I help you Regarding the documents we've analyzed?", sender: 'ai' }];
+    setMessages(defaultMsg);
+    setTrace(null);
+    localStorage.removeItem('privatrace_chat');
+    localStorage.removeItem('privatrace_trace');
+  };
 
   const handleSend = async () => {
     if (!prompt.trim() || isLoading) return;
@@ -19,6 +43,7 @@ const SecureChat = () => {
     const userMsg = { id: Date.now(), text: prompt, sender: 'user' };
     setMessages(prev => [...prev, userMsg]);
     setIsLoading(true);
+    setPrompt("");
     
     // Call the real backend Chat API
     try {
@@ -45,7 +70,6 @@ const SecureChat = () => {
       console.error("Chat Failed", error);
     } finally {
       setIsLoading(false);
-      setPrompt("");
     }
   };
 
@@ -53,6 +77,12 @@ const SecureChat = () => {
     <div className="chat-interface" style={{ display: 'grid', gridTemplateColumns: '1fr 400px', gap: '1.5rem', height: 'calc(100vh - 200px)' }}>
       {/* Main Chat Area */}
       <section className="glass-card" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <div style={{ padding: '0.8rem 1.5rem', borderBottom: '1px solid var(--border)', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
+            <span style={{ fontSize:'0.9rem', fontWeight:600, opacity:0.7 }}>Secure History</span>
+            <button onClick={clearChat} style={{ background:'none', border:'none', color:'var(--text-muted)', cursor:'pointer', fontSize:'0.75rem', display:'flex', alignItems:'center', gap:'4px' }}>
+                <EyeOff size={14}/> Clear Session
+            </button>
+        </div>
         <div className="chat-messages" style={{ flex: 1, padding: '2rem', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           {messages.map(msg => (
             <div key={msg.id} style={{ alignSelf: msg.sender === 'user' ? 'flex-end' : 'flex-start', maxWidth: '80%' }}>
@@ -74,6 +104,7 @@ const SecureChat = () => {
             placeholder="Ask anything about the redacted contents..." 
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
             style={{ flex: 1, background: 'var(--glass)', border: '1px solid var(--border)', borderRadius: '12px', padding: '1rem', color: 'white', outline: 'none' }}
           />
           <button className="btn-primary" style={{ padding: '1rem' }} onClick={handleSend}>

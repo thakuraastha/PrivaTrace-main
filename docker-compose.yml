@@ -11,13 +11,10 @@ services:
     volumes:
       - ./backend:/app
       - ./temp_vault:/app/temp_vault
-    environment:
-      - AWS_ACCESS_KEY=${AWS_ACCESS_KEY}
-      - AWS_SECRET_KEY=${AWS_SECRET_KEY}
-      - AWS_REGION=${AWS_REGION}
-      - AWS_S3_BUCKET=${AWS_S3_BUCKET}
+    env_file:
+      - .env
     depends_on:
-      - redis
+      - ollama
     restart: always
 
   frontend:
@@ -36,28 +33,14 @@ services:
       - backend
     restart: always
 
-  redis:
-    image: redis:alpine
-    container_name: privatrace-redis
+  ollama:
+    image: ollama/ollama:latest
+    container_name: privatrace-ollama
     ports:
-      - "6379:6379"
-    restart: always
-
-  caddy:
-    image: caddy:latest
-    container_name: privatrace-caddy
-    ports:
-      - "80:80"
-      - "443:443"
+      - "11434:11434"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on:
-      - frontend
-      - backend
+      - ollama_data:/root/.ollama
     restart: always
 
 volumes:
-  caddy_data:
-  caddy_config:
+  ollama_data:

@@ -2,24 +2,17 @@
 .DS_Store
 Thumbs.db
 
-# API keys and secrets (URGENT: Do NOT commit these!)
+# API keys and secrets (CRITICAL: Do NOT commit these!)
 .env
 .env.local
 .env.*.local
 *.pem
 *.key
-privatrace_key.pem
-privatrace_sovereign.pem
 
 # Packages and Dependencies
 node_modules/
-jspm_packages/
-backend/venv/
-backend/env/
-.venv/
-env/
 
-# Build and Production (NEVER commit these!)
+# Build and Production
 frontend/dist/
 frontend/build/
 *.zip
@@ -48,5 +41,8 @@ yarn-error.log*
 temp_vault/
 backend/temp_vault/
 backend/temp_uploads/
-scripts/test_results/
-temp_unzip*/
+*.db
+*.sqlite
+.vite/
+.pytest_cache/
+.mypy_cache/

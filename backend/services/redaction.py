@@ -114,4 +114,29 @@ class RedactionService:
             else:
                 redacted_text = redacted_text.replace(orig_text, token)
 
-        return redacted_text
+        return redacted_text, sorted_pii
+
+    @staticmethod
+    def reidentify_text(redacted_text: str, pii_map: List[Any]) -> str:
+        """
+        RE-IDENTIFICATION: Swaps tokens (e.g. {PERSON}) back to original text.
+        """
+        final_text = redacted_text
+        for pii in pii_map:
+            p = pii.dict() if hasattr(pii, 'dict') else pii
+            orig_text = p['text']
+            entity = p['entity_type']
+            alias = p.get('custom_alias')
+            
+            # Match the tokenization style from redact_text_with_tokens
+            token = f"[{alias}]" if alias else f"{{{entity}}}"
+            
+            # Simple word-boundary replacement for the AI response
+            final_text = final_text.replace(token, orig_text)
+            
+            # Handle numbered tokens if present (e.g. {PERSON_2})
+            # This is a bit naive but works for the current tokenization scheme
+            pattern = re.compile(rf"\{{{entity}_\d+\}}")
+            final_text = pattern.sub(orig_text, final_text)
+
+        return final_text
